@@ -1,0 +1,1 @@
+cef3e0b0a4d4cb8f1f1703cec0a009b5ecc853ff6d3ef660cbc9d10674ab6084  openipc_cmcc_v2_8m.bin

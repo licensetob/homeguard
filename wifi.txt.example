@@ -1,0 +1,3 @@
+# 将此文件重命名为 wifi.txt 放到 TF 卡根目录（FAT32），插卡上电自动配置 Wi-Fi
+SSID=YourWiFiName
+PASS=YourWiFiPassword

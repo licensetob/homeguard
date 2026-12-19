@@ -1,0 +1,6 @@
+.DS_Store
+__pycache__/
+*.pyc
+*.log
+dist/
+release/rootfs.squashfs.cmcc_v2

@@ -1,0 +1,30 @@
+#!/bin/sh
+
+(
+	sleep 10
+	while :; do
+		if [ ! -e /sys/class/net/wlan0 ] && [ -r /etc/wlandev ]; then
+			dev=$(cat /etc/wlandev)
+			[ -n "$dev" ] && /etc/wireless/sdio "$dev" >/dev/null 2>&1 || true
+		fi
+		if [ -e /sys/class/net/wlan0 ]; then
+			ip link set dev wlan0 up 2>/dev/null || true
+			if ! pidof wpa_supplicant >/dev/null 2>&1; then
+				if [ ! -s /tmp/wpa_supplicant.conf ] && [ -r /etc/wlan.conf ]; then
+					umask 077
+					cp /etc/wlan.conf /tmp/wpa_supplicant.conf
+				fi
+				[ -s /tmp/wpa_supplicant.conf ] && wpa_supplicant -B -i wlan0 -D nl80211,wext -c /tmp/wpa_supplicant.conf >/dev/null 2>&1 || true
+			fi
+			if ! ip -4 addr show dev wlan0 2>/dev/null | grep -q "inet "; then
+				up_pid=$(cat /var/run/udhcpc.wlan0.pid 2>/dev/null)
+				if [ -z "$up_pid" ] || ! kill -0 "$up_pid" 2>/dev/null; then
+					udhcpc -i wlan0 -b -t 5 -T 3 -A 10 -p /var/run/udhcpc.wlan0.pid >/dev/null 2>&1 || true
+				fi
+			fi
+		fi
+		sleep 20
+	done
+) </dev/null >/dev/null 2>&1 &
+
+exit 0

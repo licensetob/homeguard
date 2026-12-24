@@ -1,0 +1,9 @@
+isp:
+  sensorConfig: /etc/sensors/sc403j_i2c_4M.ini
+nightMode:
+  irCutPin1: 23
+  irCutPin2: 20
+  backlightPin: pwm0@gpio1
+  backlightInvert: true
+  colorToGray: true
+  lightMonitor: true

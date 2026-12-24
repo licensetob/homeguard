@@ -2,5 +2,10 @@
 __pycache__/
 *.pyc
 *.log
+.cache/
+.ci_work/
 dist/
 release/rootfs.squashfs.cmcc_v2
+release/rootfs.squashfs.g55mi_a
+targets/g55mi-a/sensor_sc403j/*.o
+targets/g55mi-a/sensor_sc403j/*.so

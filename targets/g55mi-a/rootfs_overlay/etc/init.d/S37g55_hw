@@ -1,0 +1,51 @@
+#!/bin/sh
+# Hardware pinmux & peripheral initialization for Huawei G55MI-A (GK7205V300 + SC403J + Hi3881)
+# Verified against stock BoardCfg_DevID_01_Type00.xml (UART0 RX kept enabled for serial console).
+
+init_hw() {
+	command -v devmem >/dev/null 2>&1 || return 0
+
+	# PWM0 (IR LED on GPIO0_1 / gpio1, active-low / inverted in majestic.yaml)
+	devmem 0x100C000C 32 0x00001001
+
+	# SDIO1 (Hi3881 Wi-Fi on sdhci@0x10020000)
+	devmem 0x112C0044 32 0x00001A00
+	devmem 0x112C0048 32 0x00001A64
+	devmem 0x112C004C 32 0x00001004
+	devmem 0x112C0058 32 0x00001004
+	devmem 0x112C005C 32 0x00001004
+	devmem 0x112C0060 32 0x00001004
+	devmem 0x112C0064 32 0x00001004
+
+	# Wi-Fi power-enable GPIO6_0 (GPIO 48) + reset pad mux, set output direction
+	devmem 0x112C0088 32 0x00001000
+	devmem 0x112C00A0 32 0x00001000
+	dir6=$(devmem 0x120B6400 2>/dev/null)
+	[ -n "$dir6" ] && devmem 0x120B6400 32 $(( dir6 | 0x01 ))
+
+	# Status LEDs (GPIO3_6 green=30, GPIO3_7 red=31), IR-Cut (GPIO2_7=23, GPIO2_4=20), Audio amp (GPIO2_5=21)
+	devmem 0x100C003C 32 0x00001100
+	devmem 0x100C0038 32 0x00001100
+	devmem 0x100C0090 32 0x00001000
+	devmem 0x100C0084 32 0x00001000
+	devmem 0x100C0088 32 0x00001000
+
+	# Sensor MCLK pad (27 MHz) and LSADC light sensor input
+	devmem 0x112C0028 32 0x00001001
+	devmem 0x120C0000 32 0x00001001
+	lsadc_reg=$(devmem 0x120101BC 2>/dev/null)
+	[ -n "$lsadc_reg" ] && devmem 0x120101BC 32 $(( lsadc_reg | 0x00800000 ))
+}
+
+case "$1" in
+	start)
+		init_hw
+		;;
+	stop)
+		;;
+	*)
+		echo "Usage: $0 {start|stop}"
+		exit 1
+		;;
+esac
+exit 0

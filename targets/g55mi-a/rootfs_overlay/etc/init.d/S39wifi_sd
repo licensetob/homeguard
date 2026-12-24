@@ -1,0 +1,98 @@
+#!/bin/sh
+# Import Wi-Fi credentials from TF card root /wifi.txt (lines: SSID=... and PASS=...)
+
+MOUNT_DIR=/tmp/sd_wifi
+
+apply_wifi_txt() {
+	cfg="$1/wifi.txt"
+	[ -r "$cfg" ] || return 0
+
+	ssid=""
+	pass=""
+	while IFS= read -r line || [ -n "$line" ]; do
+		line=$(printf '%s' "$line" | tr -d '\r')
+		case "$line" in
+			""|\#*) continue ;;
+			SSID=*|ssid=*)
+				ssid=$(printf '%s' "$line" | cut -d= -f2-)
+				;;
+			PASS=*|pass=*|PASSWORD=*|password=*)
+				pass=$(printf '%s' "$line" | cut -d= -f2-)
+				;;
+		esac
+	done < "$cfg"
+
+	[ -n "$ssid" ] || return 0
+	[ -x /usr/sbin/wlan_conf ] || return 0
+
+	umask 077
+	if ! /usr/sbin/wlan_conf "$ssid" "$pass" > /tmp/sd_wlan_net.conf 2>/dev/null; then
+		rm -f /tmp/sd_wlan_net.conf
+		logger -t wifi_sd "Failed to generate wpa_supplicant config from /wifi.txt" 2>/dev/null || true
+		return 0
+	fi
+
+	{
+		echo "ctrl_interface=/var/run/wpa_supplicant"
+		echo "ap_scan=1"
+		cat /tmp/sd_wlan_net.conf
+	} > /tmp/wlan.conf.new
+	chmod 600 /tmp/wlan.conf.new
+	rm -f /tmp/sd_wlan_net.conf
+
+	if ! cmp -s /tmp/wlan.conf.new /etc/wlan.conf 2>/dev/null; then
+		mv /tmp/wlan.conf.new /etc/wlan.conf
+		chmod 600 /etc/wlan.conf
+		if command -v fw_setenv >/dev/null 2>&1; then
+			cur_ssid=$(fw_printenv -n wlanssid 2>/dev/null || true)
+			cur_pass=$(fw_printenv -n wlanpass 2>/dev/null || true)
+			[ "$cur_ssid" = "$ssid" ] || fw_setenv wlanssid "$ssid" >/dev/null 2>&1 || true
+			[ "$cur_pass" = "$pass" ] || fw_setenv wlanpass "$pass" >/dev/null 2>&1 || true
+		fi
+		sync
+		logger -t wifi_sd "Applied Wi-Fi credentials from TF card /wifi.txt (SSID=$ssid)" 2>/dev/null || true
+	else
+		rm -f /tmp/wlan.conf.new
+	fi
+}
+
+import_wifi_txt() {
+	existing=$(awk '$1 ~ /^\/dev\/mmcblk0/ {print $2; exit}' /proc/mounts 2>/dev/null)
+	if [ -n "$existing" ]; then
+		apply_wifi_txt "$existing"
+		return 0
+	fi
+
+	for mod in fat vfat exfat; do
+		modprobe "$mod" 2>/dev/null || true
+	done
+
+	dev=""
+	for cand in /dev/mmcblk0p1 /dev/mmcblk0; do
+		if [ -b "$cand" ]; then
+			dev="$cand"
+			break
+		fi
+	done
+	[ -n "$dev" ] || return 0
+
+	mkdir -p "$MOUNT_DIR"
+	if mount -o ro "$dev" "$MOUNT_DIR" 2>/dev/null; then
+		apply_wifi_txt "$MOUNT_DIR"
+		umount "$MOUNT_DIR" 2>/dev/null || true
+	fi
+	rmdir "$MOUNT_DIR" 2>/dev/null || true
+}
+
+case "$1" in
+	start)
+		import_wifi_txt
+		;;
+	stop)
+		;;
+	*)
+		echo "Usage: $0 {start|stop}"
+		exit 1
+		;;
+esac
+exit 0

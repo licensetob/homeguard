@@ -1,0 +1,15 @@
+#!/bin/sh
+# Optional SD card override hook for clip-free testing and Wi-Fi changes
+mkdir -p /mnt/sdcard
+if mount /dev/mmcblk0p1 /mnt/sdcard 2>/dev/null || mount /dev/mmcblk0 /mnt/sdcard 2>/dev/null; then
+	if [ -s /mnt/sdcard/wlan.conf ]; then
+		cp /mnt/sdcard/wlan.conf /etc/wlan.conf
+		chmod 600 /etc/wlan.conf
+		ifdown wlan0 2>/dev/null || true
+		ifup wlan0 2>/dev/null || true
+	fi
+	if [ -f /mnt/sdcard/openipc_run.sh ]; then
+		sh /mnt/sdcard/openipc_run.sh >> /tmp/sdcard_run.log 2>&1 &
+	fi
+fi
+exit 0

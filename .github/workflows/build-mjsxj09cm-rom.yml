@@ -1,0 +1,52 @@
+name: Build MJSXJ09CM (IPC029B03) OpenIPC Overlay
+
+on:
+  workflow_dispatch:
+    inputs:
+      wifi_ssid:
+        description: "可选：预置 Wi-Fi 名称（留空则通过 OpenIPC 首次配网或 SD 卡 wlan.conf 配置）"
+        required: false
+        default: ""
+        type: string
+      wifi_pass:
+        description: "可选：预置 Wi-Fi 密码（8~63 字符；留空表示开放网络）"
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  build-mjsxj09cm-overlay:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install squashfs-tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends squashfs-tools python3
+
+      - name: Build sanitized MJSXJ09CM-B03 OpenIPC split overlay
+        env:
+          WIFI_SSID: ${{ inputs.wifi_ssid }}
+          WIFI_PASS: ${{ inputs.wifi_pass }}
+        run: |
+          ARGS="--overlay-only --out-dir dist/mjsxj09cm-b03"
+          if [ -n "$WIFI_SSID" ]; then
+            python3 targets/mjsxj09cm-b03/build_mjsxj09cm_rom.py \
+              --overlay-only \
+              --ssid "$WIFI_SSID" \
+              --pass "$WIFI_PASS" \
+              --out-dir dist/mjsxj09cm-b03
+          else
+            python3 targets/mjsxj09cm-b03/build_mjsxj09cm_rom.py \
+              --overlay-only \
+              --out-dir dist/mjsxj09cm-b03
+          fi
+          cp targets/mjsxj09cm-b03/build_mjsxj09cm_rom.py dist/mjsxj09cm-b03/
+          cd dist/mjsxj09cm-b03 && sha256sum -c SHA256SUMS.txt
+
+      - name: Upload sanitized split artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openipc-mjsxj09cm-b03-overlay
+          path: dist/mjsxj09cm-b03/
+          retention-days: 30

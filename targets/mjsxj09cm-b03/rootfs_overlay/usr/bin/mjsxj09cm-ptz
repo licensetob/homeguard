@@ -1,0 +1,90 @@
+#!/bin/sh
+# Verified PTZ helper for Xiaomi MJSXJ09CM (IPC029B03)
+# Hardware mapping (from stock libdevice_kit.so + live verification):
+#   Pan  (A axis): GPIO 80=1, GPIO 16=0
+#   Tilt (B axis): GPIO 80=0, GPIO 16=1
+#   Coils (4-phase unipolar via UTC2803M): GPIO 44, 45, 46, 47
+#
+# Usage:
+#   mjsxj09cm-ptz pan  <+cycles|-cycles> [delay_us]
+#   mjsxj09cm-ptz tilt <+cycles|-cycles> [delay_us]
+#   mjsxj09cm-ptz stop
+set -eu
+
+export_gpio() {
+	p="$1"
+	[ -d "/sys/class/gpio/gpio$p" ] || echo "$p" > /sys/class/gpio/export 2>/dev/null || true
+	echo out > "/sys/class/gpio/gpio$p/direction" 2>/dev/null || true
+}
+
+coils_off() {
+	for p in 44 45 46 47 80 16; do
+		[ -w "/sys/class/gpio/gpio$p/value" ] && echo 0 > "/sys/class/gpio/gpio$p/value" 2>/dev/null || true
+	done
+}
+
+trap coils_off EXIT INT TERM
+
+cmd="${1:-}"
+if [ "$cmd" = "stop" ]; then
+	coils_off
+	exit 0
+fi
+
+cycles_raw="${2:-}"
+delay="${3:-3000}"
+if [ -z "$cmd" ] || [ -z "$cycles_raw" ]; then
+	echo "Usage: $0 <pan|tilt> <+/-cycles> [delay_us=3000]" >&2
+	echo "       $0 stop" >&2
+	exit 1
+fi
+
+case "$cmd" in
+	pan)  g80=1; g16=0 ;;
+	tilt) g80=0; g16=1 ;;
+	*) echo "Unknown axis: $cmd (expected pan|tilt|stop)" >&2; exit 1 ;;
+esac
+
+case "$cycles_raw" in
+	-*) rev=1; cycles="${cycles_raw#-}" ;;
+	+*) rev=0; cycles="${cycles_raw#+}" ;;
+	*)  rev=0; cycles="$cycles_raw" ;;
+esac
+
+case "$cycles" in
+	''|*[!0-9]*) echo "Invalid cycles: $cycles_raw" >&2; exit 1 ;;
+esac
+
+for p in 44 45 46 47 80 16; do
+	export_gpio "$p"
+done
+coils_off
+
+echo "$g80" > /sys/class/gpio/gpio80/value
+echo "$g16" > /sys/class/gpio/gpio16/value
+usleep 10000
+
+i=0
+while [ "$i" -lt "$cycles" ]; do
+	if [ "$rev" = "0" ]; then
+		echo 1 > /sys/class/gpio/gpio44/value; echo 0 > /sys/class/gpio/gpio45/value; echo 0 > /sys/class/gpio/gpio46/value; echo 0 > /sys/class/gpio/gpio47/value; usleep "$delay"
+		echo 1 > /sys/class/gpio/gpio44/value; echo 1 > /sys/class/gpio/gpio45/value; echo 0 > /sys/class/gpio/gpio46/value; echo 0 > /sys/class/gpio/gpio47/value; usleep "$delay"
+		echo 0 > /sys/class/gpio/gpio44/value; echo 1 > /sys/class/gpio/gpio45/value; echo 0 > /sys/class/gpio/gpio46/value; echo 0 > /sys/class/gpio/gpio47/value; usleep "$delay"
+		echo 0 > /sys/class/gpio/gpio44/value; echo 1 > /sys/class/gpio/gpio45/value; echo 1 > /sys/class/gpio/gpio46/value; echo 0 > /sys/class/gpio/gpio47/value; usleep "$delay"
+		echo 0 > /sys/class/gpio/gpio44/value; echo 0 > /sys/class/gpio/gpio45/value; echo 1 > /sys/class/gpio/gpio46/value; echo 0 > /sys/class/gpio/gpio47/value; usleep "$delay"
+		echo 0 > /sys/class/gpio/gpio44/value; echo 0 > /sys/class/gpio/gpio45/value; echo 1 > /sys/class/gpio/gpio46/value; echo 1 > /sys/class/gpio/gpio47/value; usleep "$delay"
+		echo 0 > /sys/class/gpio/gpio44/value; echo 0 > /sys/class/gpio/gpio45/value; echo 0 > /sys/class/gpio/gpio46/value; echo 1 > /sys/class/gpio/gpio47/value; usleep "$delay"
+		echo 1 > /sys/class/gpio/gpio44/value; echo 0 > /sys/class/gpio/gpio45/value; echo 0 > /sys/class/gpio/gpio46/value; echo 1 > /sys/class/gpio/gpio47/value; usleep "$delay"
+	else
+		echo 1 > /sys/class/gpio/gpio44/value; echo 0 > /sys/class/gpio/gpio45/value; echo 0 > /sys/class/gpio/gpio46/value; echo 1 > /sys/class/gpio/gpio47/value; usleep "$delay"
+		echo 0 > /sys/class/gpio/gpio44/value; echo 0 > /sys/class/gpio/gpio45/value; echo 0 > /sys/class/gpio/gpio46/value; echo 1 > /sys/class/gpio/gpio47/value; usleep "$delay"
+		echo 0 > /sys/class/gpio/gpio44/value; echo 0 > /sys/class/gpio/gpio45/value; echo 1 > /sys/class/gpio/gpio46/value; echo 1 > /sys/class/gpio/gpio47/value; usleep "$delay"
+		echo 0 > /sys/class/gpio/gpio44/value; echo 0 > /sys/class/gpio/gpio45/value; echo 1 > /sys/class/gpio/gpio46/value; echo 0 > /sys/class/gpio/gpio47/value; usleep "$delay"
+		echo 0 > /sys/class/gpio/gpio44/value; echo 1 > /sys/class/gpio/gpio45/value; echo 1 > /sys/class/gpio/gpio46/value; echo 0 > /sys/class/gpio/gpio47/value; usleep "$delay"
+		echo 0 > /sys/class/gpio/gpio44/value; echo 1 > /sys/class/gpio/gpio45/value; echo 0 > /sys/class/gpio/gpio46/value; echo 0 > /sys/class/gpio/gpio47/value; usleep "$delay"
+		echo 1 > /sys/class/gpio/gpio44/value; echo 1 > /sys/class/gpio/gpio45/value; echo 0 > /sys/class/gpio/gpio46/value; echo 0 > /sys/class/gpio/gpio47/value; usleep "$delay"
+		echo 1 > /sys/class/gpio/gpio44/value; echo 0 > /sys/class/gpio/gpio45/value; echo 0 > /sys/class/gpio/gpio46/value; echo 0 > /sys/class/gpio/gpio47/value; usleep "$delay"
+	fi
+	i=$((i + 1))
+done
+coils_off

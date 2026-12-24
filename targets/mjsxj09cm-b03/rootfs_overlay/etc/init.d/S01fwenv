@@ -1,0 +1,27 @@
+#!/bin/sh
+case "$1" in
+	start)
+		env=$(awk -F: '/"env"/ {print $1}' /proc/mtd)
+		if [ -n "$env" ]; then
+			line="/dev/$env 0x0 0x10000 0x10000"
+			[ "$(cat /etc/fw_env.config 2>/dev/null)" = "$line" ] ||
+				echo "$line" > /etc/fw_env.config
+		else
+			rm -f /etc/fw_env.config
+		fi
+		# MJSXJ09CM (IPC029B03) early safe GPIOs matching stock S00init
+		# GPIO 81 = CPU high-freq rail; GPIO 77 = yellow LED on; GPIO 15 = speaker amp muted
+		gpio set 81 2>/dev/null || true
+		gpio set 77 2>/dev/null || true
+		gpio clear 15 2>/dev/null || true
+		if [ -w /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq ]; then
+			echo 1200000 > /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 2>/dev/null || true
+		fi
+		if [ -w /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor ]; then
+			echo performance > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || true
+		fi
+		;;
+	stop)
+		;;
+esac
+exit 0

@@ -1,0 +1,104 @@
+name: Build G55MI-A OpenIPC 16M ROM
+
+on:
+  workflow_dispatch:
+    inputs:
+      wifi_ssid:
+        description: "Fallback Wi-Fi SSID (optional; TF card /wifi.txt always overrides)"
+        required: false
+        default: "OpenIPC"
+        type: string
+      wifi_pass:
+        description: "Fallback Wi-Fi password"
+        required: false
+        default: "12345678"
+        type: string
+
+jobs:
+  build-g55mi-a:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential cpio curl flex \
+            libelf-dev libssl-dev lzop python3 rsync squashfs-tools
+
+      - name: Download OpenIPC GK7205V200/V300 toolchain
+        run: |
+          mkdir -p .ci_work/toolchain
+          curl -fSL "https://github.com/openipc/firmware/releases/download/toolchain/toolchain.goke-gk7205v200.tgz" \
+            -o .ci_work/toolchain.tgz
+          tar -xzf .ci_work/toolchain.tgz -C .ci_work/toolchain
+          CC_BIN=$(find .ci_work/toolchain -name "arm-openipc-linux-musleabi-gcc" | head -n 1)
+          test -x "$CC_BIN"
+          echo "TOOLCHAIN_BIN=$(dirname "$CC_BIN")" >> "$GITHUB_ENV"
+
+      - name: Build PTZ daemon (ptzd)
+        run: |
+          export PATH="$TOOLCHAIN_BIN:$PATH"
+          mkdir -p .ci_work/out
+          arm-openipc-linux-musleabi-gcc -O2 -Wall -Wextra -pthread \
+            targets/g55mi-a/ptz/ptzd_g55.c -o .ci_work/out/ptzd
+          arm-openipc-linux-musleabi-strip .ci_work/out/ptzd
+
+      - name: Build SC403J CMOS sensor library (libsns_sc403j.so)
+        run: |
+          export PATH="$TOOLCHAIN_BIN:$PATH"
+          git clone --depth 1 https://github.com/OpenIPC/openhisilicon.git .ci_work/openhisilicon
+          make -C targets/g55mi-a/sensor_sc403j \
+            CC="arm-openipc-linux-musleabi-gcc" \
+            SDK_INC="$PWD/.ci_work/openhisilicon/include" \
+            clean all
+          arm-openipc-linux-musleabi-strip --strip-unneeded targets/g55mi-a/sensor_sc403j/libsns_sc403j.so
+          cp targets/g55mi-a/sensor_sc403j/libsns_sc403j.so .ci_work/out/libsns_sc403j.so
+
+      - name: Prepare GK7205V300 kernel headers and build Hi3881 SDIO module (hi3881.ko)
+        run: |
+          export PATH="$TOOLCHAIN_BIN:$PATH"
+          git clone --depth 1 -b goke-gk7205v200 https://github.com/OpenIPC/linux.git .ci_work/linux
+          curl -fSL "https://raw.githubusercontent.com/OpenIPC/firmware/master/br-ext-chip-goke/board/gk7205v200/gk7205v300.generic.config" \
+            -o .ci_work/linux/.config
+          make -C .ci_work/linux ARCH=arm CROSS_COMPILE=arm-openipc-linux-musleabi- HOSTCFLAGS="-fcommon" olddefconfig modules_prepare
+
+          git clone --depth 1 https://github.com/themactep/wifi-hi3881.git .ci_work/wifi-hi3881
+          sh targets/g55mi-a/hi3881/build_hi3881.sh \
+            "$PWD/.ci_work/wifi-hi3881" \
+            "$PWD/.ci_work/linux" \
+            "arm-openipc-linux-musleabi-" \
+            "$PWD/.ci_work/out/hi3881.ko"
+          cp .ci_work/wifi-hi3881/firmware/hi3881_fw.bin .ci_work/out/hi3881_fw.bin
+          strings .ci_work/out/hi3881.ko | grep "vermagic=4.9.37 mod_unload ARMv7 p2v8 "
+
+      - name: Build complete 16 MiB G55MI-A OpenIPC ROM
+        env:
+          WIFI_SSID: ${{ inputs.wifi_ssid }}
+          WIFI_PASS: ${{ inputs.wifi_pass }}
+        run: |
+          python3 targets/g55mi-a/build_g55mi_a_rom.py \
+            --require-complete \
+            --out-dir dist \
+            --ssid "$WIFI_SSID" \
+            --pass "$WIFI_PASS" \
+            --ptzd .ci_work/out/ptzd \
+            --sns-lib .ci_work/out/libsns_sc403j.so \
+            --hi3881-ko .ci_work/out/hi3881.ko \
+            --hi3881-fw .ci_work/out/hi3881_fw.bin \
+            --wifi-cfg targets/g55mi-a/hi3881/wifi_cfg
+
+      - name: Verify safety invariants on built ROM
+        run: |
+          python3 tools/check_stock_rom.py dist/openipc_g55mi_a_16m.bin --expect-openipc
+          sha256sum -c dist/SHA256SUMS.txt
+
+      - name: Upload G55MI-A ROM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openipc-g55mi-a-16m-rom
+          path: |
+            dist/openipc_g55mi_a_16m.bin
+            dist/SHA256SUMS.txt
